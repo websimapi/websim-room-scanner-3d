@@ -1,0 +1,96 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: #1a1a1a;
+  color: #fff;
+}
+
+.container {
+  max-width: 100vw;
+  min-height: 100vh;
+  padding: 20px;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  gap: 20px;
+}
+
+#cameraView, #reconstructionView {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16/9;
+  background: #000;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+#video, #trackingCanvas, #threejsCanvas {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+#trackingCanvas {
+  pointer-events: none;
+}
+
+.overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 20px;
+  background: linear-gradient(to bottom, rgba(0,0,0,0.5), transparent 30%, transparent 70%, rgba(0,0,0,0.5));
+  pointer-events: none;
+}
+
+#instructions {
+  text-align: center;
+  font-size: 1.2em;
+  font-weight: 500;
+  text-shadow: 0 2px 4px rgba(0,0,0,0.5);
+}
+
+#points {
+  font-size: 0.9em;
+  text-shadow: 0 2px 4px rgba(0,0,0,0.5);
+}
+
+.controls {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+}
+
+button {
+  padding: 12px 24px;
+  font-size: 1em;
+  border: none;
+  border-radius: 8px;
+  background: #2196f3;
+  color: white;
+  cursor: pointer;
+  transition: background 0.3s, transform 0.1s;
+}
+
+button:hover {
+  background: #1976d2;
+}
+
+button:active {
+  transform: scale(0.98);
+}
+
+button:disabled {
+  background: #666;
+  cursor: not-allowed;
+}
