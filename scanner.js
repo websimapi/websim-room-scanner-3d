@@ -7,11 +7,22 @@ class RoomScanner {
     this.points = [];
     this.isScanning = false;
     this.isModelReady = false;
-    this.initializeDetector().then(() => {
-      this.initializeCamera();
+    this.videoReady = false;
+    
+    // Initialize everything in sequence
+    this.init();
+  }
+
+  async init() {
+    try {
+      await this.initializeDetector();
+      await this.initializeCamera();
       this.initializeThreeJS();
       this.setupEventListeners();
-    });
+    } catch (error) {
+      console.error('Initialization error:', error);
+      document.getElementById('instructions').textContent = 'Error initializing scanner: ' + error.message;
+    }
   }
 
   async initializeDetector() {
@@ -24,8 +35,10 @@ class RoomScanner {
         }
       );
       this.isModelReady = true;
+      console.log('Pose detector initialized successfully');
     } catch (error) {
       console.error('Error initializing pose detector:', error);
+      throw new Error('Failed to initialize pose detector');
     }
   }
 
@@ -41,20 +54,32 @@ class RoomScanner {
       
       const video = document.getElementById('video');
       video.srcObject = stream;
-      await video.play();
+      
+      // Wait for video to be ready
+      await new Promise((resolve) => {
+        video.onloadedmetadata = () => {
+          video.play().then(resolve);
+        };
+      });
       
       this.trackingCanvas = document.getElementById('trackingCanvas');
       this.trackingCtx = this.trackingCanvas.getContext('2d');
       
       // Set canvas size to match video
-      this.trackingCanvas.width = video.videoWidth;
-      this.trackingCanvas.height = video.videoHeight;
+      this.trackingCanvas.width = video.videoWidth || 640;
+      this.trackingCanvas.height = video.videoHeight || 480;
       
+      this.videoReady = true;
       document.getElementById('startBtn').disabled = false;
       document.getElementById('instructions').textContent = 'Click Start Scanning to begin';
+      
+      console.log('Camera initialized successfully', {
+        width: video.videoWidth,
+        height: video.videoHeight
+      });
     } catch (error) {
       console.error('Error accessing camera:', error);
-      document.getElementById('instructions').textContent = 'Error accessing camera. Please ensure camera permissions are granted.';
+      throw new Error('Failed to access camera');
     }
   }
 
@@ -90,18 +115,22 @@ class RoomScanner {
     const stopBtn = document.getElementById('stopBtn');
     
     startBtn.addEventListener('click', () => {
-      if (this.isModelReady) {
-        this.startScanning();
-      } else {
-        console.log('Please wait for model to load');
+      if (!this.isModelReady || !this.videoReady) {
+        console.warn('System not ready:', {
+          modelReady: this.isModelReady,
+          videoReady: this.videoReady
+        });
+        return;
       }
+      this.startScanning();
     });
+    
     stopBtn.addEventListener('click', () => this.stopScanning());
   }
 
   async startScanning() {
-    if (!this.detector) {
-      console.error('Pose detector not initialized');
+    if (!this.detector || !this.videoReady) {
+      console.error('Cannot start scanning - system not ready');
       return;
     }
     
@@ -109,7 +138,59 @@ class RoomScanner {
     document.getElementById('startBtn').disabled = true;
     document.getElementById('stopBtn').disabled = false;
     document.getElementById('instructions').textContent = 'Point your camera around the room slowly';
+    
+    // Clear previous points
+    this.points = [];
+    document.getElementById('pointCount').textContent = '0';
+    
+    console.log('Starting scan...');
     this.scanFrame();
+  }
+
+  async scanFrame() {
+    if (!this.isScanning) return;
+
+    const video = document.getElementById('video');
+    
+    try {
+      // Ensure video is playing and ready
+      if (video.readyState === video.HAVE_ENOUGH_DATA) {
+        const poses = await this.detector.estimatePoses(video, {
+          flipHorizontal: false
+        });
+        
+        // Clear previous frame
+        this.trackingCtx.clearRect(0, 0, this.trackingCanvas.width, this.trackingCanvas.height);
+        
+        if (poses && poses.length > 0) {
+          const keypoints = poses[0].keypoints;
+          
+          this.trackingCtx.fillStyle = '#00ff00';
+          keypoints.forEach(point => {
+            if (point.score > 0.5) {
+              this.points.push({
+                x: point.x / 100,
+                y: -point.y / 100,
+                z: (point.z || 0) / 100
+              });
+              
+              this.trackingCtx.beginPath();
+              this.trackingCtx.arc(point.x, point.y, 4, 0, 2 * Math.PI);
+              this.trackingCtx.fill();
+            }
+          });
+          
+          document.getElementById('pointCount').textContent = this.points.length;
+        }
+      }
+    } catch (error) {
+      console.error('Error in pose detection:', error);
+      document.getElementById('instructions').textContent = 'Error during scanning: ' + error.message;
+    }
+    
+    if (this.isScanning) {
+      requestAnimationFrame(() => this.scanFrame());
+    }
   }
 
   stopScanning() {
@@ -117,46 +198,6 @@ class RoomScanner {
     document.getElementById('startBtn').disabled = false;
     document.getElementById('stopBtn').disabled = true;
     this.generate3DModel();
-  }
-
-  async scanFrame() {
-    if (!this.isScanning || !this.detector) return;
-
-    const video = document.getElementById('video');
-    
-    try {
-      const poses = await this.detector.estimatePoses(video, {
-        flipHorizontal: false
-      });
-      
-      // Draw detected points
-      this.trackingCtx.clearRect(0, 0, this.trackingCanvas.width, this.trackingCanvas.height);
-      
-      if (poses.length > 0) {
-        const keypoints = poses[0].keypoints;
-        
-        this.trackingCtx.fillStyle = '#00ff00';
-        keypoints.forEach(point => {
-          if (point.score > 0.5) {
-            this.points.push({
-              x: point.x / 100,  // Scale down the points for better visualization
-              y: -point.y / 100, // Invert Y axis to match Three.js coordinate system
-              z: (point.z || 0) / 100
-            });
-            
-            this.trackingCtx.beginPath();
-            this.trackingCtx.arc(point.x, point.y, 4, 0, 2 * Math.PI);
-            this.trackingCtx.fill();
-          }
-        });
-        
-        document.getElementById('pointCount').textContent = this.points.length;
-      }
-    } catch (error) {
-      console.error('Error in pose detection:', error);
-    }
-    
-    requestAnimationFrame(() => this.scanFrame());
   }
 
   generate3DModel() {
@@ -214,6 +255,6 @@ class RoomScanner {
 }
 
 // Initialize the scanner when the page loads
-window.addEventListener('load', () => {
+window.addEventListener('DOMContentLoaded', () => {
   new RoomScanner();
 });
