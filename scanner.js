@@ -1,13 +1,32 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 
 class RoomScanner {
   constructor() {
     this.points = [];
     this.isScanning = false;
-    this.initializeCamera();
-    this.initializeThreeJS();
-    this.setupEventListeners();
+    this.isModelReady = false;
+    this.initializeDetector().then(() => {
+      this.initializeCamera();
+      this.initializeThreeJS();
+      this.setupEventListeners();
+    });
+  }
+
+  async initializeDetector() {
+    try {
+      this.detector = await poseDetection.createDetector(
+        poseDetection.SupportedModels.BlazePose,
+        { 
+          runtime: 'tfjs',
+          modelType: 'full'
+        }
+      );
+      this.isModelReady = true;
+    } catch (error) {
+      console.error('Error initializing pose detector:', error);
+    }
   }
 
   async initializeCamera() {
@@ -22,23 +41,20 @@ class RoomScanner {
       
       const video = document.getElementById('video');
       video.srcObject = stream;
+      await video.play();
       
       this.trackingCanvas = document.getElementById('trackingCanvas');
       this.trackingCtx = this.trackingCanvas.getContext('2d');
       
       // Set canvas size to match video
-      video.addEventListener('loadedmetadata', () => {
-        this.trackingCanvas.width = video.videoWidth;
-        this.trackingCanvas.height = video.videoHeight;
-      });
+      this.trackingCanvas.width = video.videoWidth;
+      this.trackingCanvas.height = video.videoHeight;
       
-      // Load BlazePose model
-      this.detector = await poseDetection.createDetector(
-        poseDetection.SupportedModels.BlazePose,
-        { runtime: 'tfjs' }
-      );
+      document.getElementById('startBtn').disabled = false;
+      document.getElementById('instructions').textContent = 'Click Start Scanning to begin';
     } catch (error) {
       console.error('Error accessing camera:', error);
+      document.getElementById('instructions').textContent = 'Error accessing camera. Please ensure camera permissions are granted.';
     }
   }
 
@@ -73,14 +89,26 @@ class RoomScanner {
     const startBtn = document.getElementById('startBtn');
     const stopBtn = document.getElementById('stopBtn');
     
-    startBtn.addEventListener('click', () => this.startScanning());
+    startBtn.addEventListener('click', () => {
+      if (this.isModelReady) {
+        this.startScanning();
+      } else {
+        console.log('Please wait for model to load');
+      }
+    });
     stopBtn.addEventListener('click', () => this.stopScanning());
   }
 
   async startScanning() {
+    if (!this.detector) {
+      console.error('Pose detector not initialized');
+      return;
+    }
+    
     this.isScanning = true;
     document.getElementById('startBtn').disabled = true;
     document.getElementById('stopBtn').disabled = false;
+    document.getElementById('instructions').textContent = 'Point your camera around the room slowly';
     this.scanFrame();
   }
 
@@ -92,43 +120,51 @@ class RoomScanner {
   }
 
   async scanFrame() {
-    if (!this.isScanning) return;
+    if (!this.isScanning || !this.detector) return;
 
     const video = document.getElementById('video');
     
-    // Detect features in current frame
-    const poses = await this.detector.estimatePoses(video, {
-      flipHorizontal: false
-    });
-    
-    // Draw detected points
-    this.trackingCtx.clearRect(0, 0, this.trackingCanvas.width, this.trackingCanvas.height);
-    
-    if (poses.length > 0) {
-      const keypoints = poses[0].keypoints;
-      
-      this.trackingCtx.fillStyle = '#00ff00';
-      keypoints.forEach(point => {
-        if (point.score > 0.5) {
-          this.points.push({
-            x: point.x,
-            y: point.y,
-            z: point.z || 0
-          });
-          
-          this.trackingCtx.beginPath();
-          this.trackingCtx.arc(point.x, point.y, 4, 0, 2 * Math.PI);
-          this.trackingCtx.fill();
-        }
+    try {
+      const poses = await this.detector.estimatePoses(video, {
+        flipHorizontal: false
       });
       
-      document.getElementById('pointCount').textContent = this.points.length;
+      // Draw detected points
+      this.trackingCtx.clearRect(0, 0, this.trackingCanvas.width, this.trackingCanvas.height);
+      
+      if (poses.length > 0) {
+        const keypoints = poses[0].keypoints;
+        
+        this.trackingCtx.fillStyle = '#00ff00';
+        keypoints.forEach(point => {
+          if (point.score > 0.5) {
+            this.points.push({
+              x: point.x / 100,  // Scale down the points for better visualization
+              y: -point.y / 100, // Invert Y axis to match Three.js coordinate system
+              z: (point.z || 0) / 100
+            });
+            
+            this.trackingCtx.beginPath();
+            this.trackingCtx.arc(point.x, point.y, 4, 0, 2 * Math.PI);
+            this.trackingCtx.fill();
+          }
+        });
+        
+        document.getElementById('pointCount').textContent = this.points.length;
+      }
+    } catch (error) {
+      console.error('Error in pose detection:', error);
     }
     
     requestAnimationFrame(() => this.scanFrame());
   }
 
   generate3DModel() {
+    if (this.points.length < 4) {
+      console.log('Not enough points collected');
+      return;
+    }
+
     // Create point cloud from collected points
     const geometry = new THREE.BufferGeometry();
     const positions = new Float32Array(this.points.length * 3);
@@ -142,29 +178,32 @@ class RoomScanner {
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     
     const material = new THREE.PointsMaterial({ 
-      size: 0.1,
+      size: 0.05,
       color: 0x00ff00
     });
     
     const pointCloud = new THREE.Points(geometry, material);
     this.scene.add(pointCloud);
     
-    // Try to create surfaces using convex hull
-    const shape = new THREE.ConvexGeometry(
-      this.points.map(p => new THREE.Vector3(p.x, p.y, p.z))
-    );
-    
-    const meshMaterial = new THREE.MeshPhongMaterial({
-      color: 0x156289,
-      emissive: 0x072534,
-      side: THREE.DoubleSide,
-      flatShading: true,
-      transparent: true,
-      opacity: 0.7
-    });
-    
-    const mesh = new THREE.Mesh(shape, meshMaterial);
-    this.scene.add(mesh);
+    try {
+      // Try to create surfaces using convex hull
+      const vectors = this.points.map(p => new THREE.Vector3(p.x, p.y, p.z));
+      const shape = new ConvexGeometry(vectors);
+      
+      const meshMaterial = new THREE.MeshPhongMaterial({
+        color: 0x156289,
+        emissive: 0x072534,
+        side: THREE.DoubleSide,
+        flatShading: true,
+        transparent: true,
+        opacity: 0.7
+      });
+      
+      const mesh = new THREE.Mesh(shape, meshMaterial);
+      this.scene.add(mesh);
+    } catch (error) {
+      console.error('Error generating 3D model:', error);
+    }
   }
 
   animate() {

@@ -12,6 +12,9 @@
       }
     }
   </script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-core"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-webgl"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/pose-detection"></script>
 </head>
 <body>
   <div class="container">
@@ -19,7 +22,7 @@
       <video id="video" autoplay playsinline></video>
       <canvas id="trackingCanvas"></canvas>
       <div class="overlay">
-        <div id="instructions">Point your camera around the room slowly</div>
+        <div id="instructions">Loading pose detection model...</div>
         <div id="points">Points tracked: <span id="pointCount">0</span></div>
       </div>
     </div>
@@ -29,13 +32,11 @@
     </div>
 
     <div class="controls">
-      <button id="startBtn">Start Scanning</button>
+      <button id="startBtn" disabled>Start Scanning</button>
       <button id="stopBtn" disabled>Stop & Generate 3D</button>
     </div>
   </div>
   
-  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/blazepose"></script>
   <script type="module" src="scanner.js"></script>
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
 </body>
